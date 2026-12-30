@@ -1,63 +1,32 @@
 import socket
-import pickle
-import struct
-import cv2
 import time
+
+import cv2
 import numpy as np
 
-# Server address and port
-server_name = '127.0.0.1'  # Replace with the server IP address
-server_port = 8000
-server_address = (server_name, server_port)
+from common import send_line
+from video_streaming.frames import read_block
+from video_streaming.local_server import ADDRESS
 
-# Create a TCP socket
-client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-client_socket.connect(server_address)
 
-# Request a video file (without extension)
-video_request = input("Enter a video name: ")
-client_socket.send(video_request.encode())
+def watch(name, address=ADDRESS):
+    """Yield the pictures of a video one by one."""
+    with socket.create_connection(address, timeout=60) as connection, connection.makefile("rwb") as stream:
+        send_line(stream, name)
+        status = read_block(stream)
+        if status != b"OK":
+            raise FileNotFoundError(status.decode(errors="replace"))
+        while picture := read_block(stream):
+            yield cv2.imdecode(np.frombuffer(picture, np.uint8), cv2.IMREAD_COLOR)
 
-data = b""
-payload_size = struct.calcsize("L")
 
-print("Received packet from cache server")
-while True:
-    # Retrieve message size
-    while len(data) < payload_size:
-        packet = client_socket.recv(2048)
-        if not packet:
-            break
-        data += packet
-
-    packed_msg_size = data[:payload_size]
-    data = data[payload_size:]
-    msg_size = struct.unpack("L", packed_msg_size)[0]
-
-    # Retrieve all data based on message size
-    while len(data) < msg_size:
-        data += client_socket.recv(2048)
-
-    frame_data = data[:msg_size]
-    data = data[msg_size:]  
-
-    # Deserialize frame
-    frame = pickle.loads(frame_data)
-
-    np_frame = np.frombuffer(frame, dtype=np.uint8)
-    frame = cv2.imdecode(np_frame, cv2.IMREAD_COLOR)
-
-    # Overlay current OS time on the frame
-    current_time = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())
-    frame = cv2.putText(frame, current_time, (10, 30), cv2.FONT_HERSHEY_PLAIN, 0.7, (0, 0, 255), 2)
-
-    # Display frame
-    if(video_request == "live"):
-        cv2.imshow("Client_Live_Stream", frame)
-    else:
-        cv2.imshow("Client_Stream", frame)
-    if cv2.waitKey(1) == 27:  # Press 'Enter' key to exit
-        break
-
-client_socket.close()
-cv2.destroyAllWindows()
+if __name__ == "__main__":
+    try:
+        for frame in watch(input("Video name, or live for the webcam: ")):
+            cv2.putText(frame, time.strftime("%Y-%m-%d %H:%M:%S"), (10, 30), cv2.FONT_HERSHEY_PLAIN, 0.7, (0, 0, 255), 2)
+            cv2.imshow("Video (Esc to stop)", frame)
+            if cv2.waitKey(1) == 27:
+                break
+    except OSError as error:
+        print(error)
+    cv2.destroyAllWindows()

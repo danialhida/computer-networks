@@ -1,62 +1,48 @@
-#import libraries
-from socket import *
-
+import contextlib
+import pathlib
 import socket
 
-# Server address and port
-server_name = '127.0.0.1'  # Replace with the server IP address
-server_port = 8000
-server_address = (server_name, server_port)
+from cache_server.files import receive_file
+from cache_server.local_server import ADDRESS
+from common import read_line, send_line
 
-# Create a TCP socket
-client_socket = socket.socket(AF_INET, SOCK_STREAM)
-client_socket.connect(server_address)
+DOWNLOADS = pathlib.Path("downloads")
 
-# Request a video file (without extension)
-while True:
-    message = client_socket.recv(1024).decode()
-    print(message)
-    if(message == "Authentication Successful"):
-        break
-    passw = input("")
-    client_socket.send(passw.encode())
-    
-while True:    
-    message = client_socket.recv(1024).decode()
-    print(message)
-    choice = input("")
-    client_socket.send(choice.encode())
-    client_input = client_socket.recv(1024).decode()
-    request = input(client_input)
 
-    if(choice == "Text"):
-        client_socket.send(request.encode())
-        result = client_socket.recv(1024).decode()
-        print("Result of Expression: "+result)
-    elif(choice == "Video"):
-        client_socket.send(request.encode())
-        video = open(request + ".mp4", "wb")
-        while True:
-            packet = client_socket.recv(4096)
-            if packet.endswith(b"<EOF>"):
-                video.write(packet[:-5])
-                break
-            elif packet.endswith(b"Not Exist"):
-                print("Not Exist")
-                break
-            video.write(packet)
-        video.close
-        print("Data Received : " + request)
+@contextlib.contextmanager
+def connect(address=ADDRESS):
+    with socket.create_connection(address, timeout=60) as connection, connection.makefile("rwb") as stream:
+        yield stream
 
-    elif(choice == "Image"):
-        client_socket.send(request.encode())
-        images = open(request + ".jpg", "wb")
-        while True:
-            packet = client_socket.recv(4096)
-            if packet.endswith(b"<EOF>"):
-                images.write(packet[:-5])
-                break
-            images.write(packet)
-        images.close()
-        print("Data Received : " + request)
-client_socket.close()
+
+def log_in(stream, client_id):
+    send_line(stream, client_id)
+    return read_line(stream) == "OK"
+
+
+def calculate(stream, expression):
+    send_line(stream, f"Text {expression}")
+    return read_line(stream)
+
+
+def download(stream, service, name, folder=DOWNLOADS):
+    send_line(stream, f"{service} {name}")
+    return receive_file(stream, folder, name)
+
+
+def main():
+    with connect() as stream:
+        if not any(log_in(stream, input("Client ID: ")) for _ in range(3)):
+            return print("Too many wrong IDs")
+        while service := input("Text, Image or Video (Enter to stop): ").strip().capitalize():
+            if service == "Text":
+                print(calculate(stream, input("Expression: ")))
+            elif service in ("Image", "Video"):
+                try:
+                    print("Saved", download(stream, service, input("Name without extension: ")))
+                except FileNotFoundError as error:
+                    print(error)
+
+
+if __name__ == "__main__":
+    main()
