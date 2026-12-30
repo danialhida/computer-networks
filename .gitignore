@@ -1,0 +1,9 @@
+__pycache__/
+*.class
+.idea/
+.gradle/
+build/
+out/
+local.properties
+data/
+!**/a5-guild/data/quests.json
