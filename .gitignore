@@ -8,3 +8,6 @@ local.properties
 data/
 !**/a5-guild/data/quests.json
 result.txt
+*.mp4
+*.part
+downloads/
